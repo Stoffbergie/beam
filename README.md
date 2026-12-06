@@ -19,13 +19,7 @@
 
 Run one command and your local server has a public https URL. Show a teammate your work in progress, test on your phone, or point an OAuth callback at it.
 
-```console
-$ beam 3000 -- npm run dev
-https://k3m9xq2a.beam.stoff.dev → localhost:3000
-GET     200  / 12ms
-POST    200  /api/login 31ms
-WS      101  /_hmr connected
-```
+<img src="docs/demo.svg" alt="beam 3000 shares localhost:3000, then curl fetches it through the public URL">
 
 Catching or replaying webhooks? That's [hook](https://github.com/Stoffbergie/hook).
 
@@ -42,7 +36,7 @@ Catching or replaying webhooks? That's [hook](https://github.com/Stoffbergie/hoo
 brew install stoffbergie/tap/beam
 ```
 
-For direct [Linux downloads](https://github.com/Stoffbergie/beam/releases/latest), the GNU x86_64 archive requires glibc 2.38 or newer, and the GNU ARM64 archive requires glibc 2.39 or newer. The `beam-x86_64-unknown-linux-musl.tar.gz` archive does not depend on glibc. No ARM64 musl archive is published.
+For direct [Linux downloads](https://github.com/Stoffbergie/beam/releases/latest), the GNU x86_64 and ARM64 archives require glibc 2.39 or newer. The `beam-x86_64-unknown-linux-musl.tar.gz` archive does not depend on glibc. No ARM64 musl archive is published.
 
 ## Use
 
