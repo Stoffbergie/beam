@@ -94,6 +94,8 @@ export class Beam extends DurableObject<Env> {
 
   private streamedResponse(stream: number, head: Head, forwarder: WebSocket, signal: AbortSignal): Response {
     const headers = new Headers(head.headers.filter(([name]) => !hopByHop.has(name.toLowerCase())));
+    const contentLength = head.headers.find(([name]) => name.toLowerCase() === "content-length")?.[1];
+    const expectedLength = contentLength !== undefined && /^\d+$/.test(contentLength) ? Number(contentLength) : undefined;
     let streamController: ReadableStreamDefaultController<Uint8Array>;
     const cancel = () => {
       signal.removeEventListener("abort", abort);
@@ -124,7 +126,8 @@ export class Beam extends DurableObject<Env> {
         if (entry.error) controller.error(new Error(entry.error));
         else controller.close();
       },
-      cancel
+      cancel,
+      expectedLength
     });
     if (signal.aborted) abort();
     else signal.addEventListener("abort", abort, { once: true });
