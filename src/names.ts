@@ -6,8 +6,8 @@ export function validName(name: string): boolean {
 }
 
 export function tunnelName(hostname: string, domain: string): string | null {
+  const host = hostname.replace(/\.+$/, "");
   const suffix = `.${domain}`;
-  if (!hostname.endsWith(suffix)) return null;
-  const name = hostname.slice(0, -suffix.length);
-  return name.includes(".") ? null : name;
+  if (!host.endsWith(suffix)) return null;
+  return host.slice(0, -suffix.length);
 }
