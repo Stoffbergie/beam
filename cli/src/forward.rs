@@ -20,6 +20,8 @@ const REQUEST_BODY: u8 = 1;
 const RESPONSE_BODY: u8 = 2;
 const SOCKET_MESSAGE: u8 = 3;
 const CHUNK: usize = 256 * 1024;
+const PING_INTERVAL: Duration = Duration::from_secs(15);
+const SILENCE_LIMIT: Duration = Duration::from_secs(40);
 const BUFFERED_BODY: usize = 32 * 1024 * 1024;
 const SKIPPED_REQUEST: [&str; 6] = [
     "host",
@@ -181,11 +183,8 @@ async fn session(
         let outbox = outbox.clone();
         tokio::spawn(async move {
             loop {
-                tokio::time::sleep(Duration::from_secs(25)).await;
-                if outbox
-                    .unbounded_send(Message::text(r#"{"t":"ping"}"#))
-                    .is_err()
-                {
+                tokio::time::sleep(PING_INTERVAL).await;
+                if outbox.unbounded_send(Message::Ping(Bytes::new())).is_err() {
                     break;
                 }
             }
@@ -200,7 +199,11 @@ async fn session(
     let mut tasks: HashMap<u32, AbortHandle> = HashMap::new();
 
     let result = loop {
-        let Some(message) = stream.next().await else {
+        let next = match tokio::time::timeout(SILENCE_LIMIT, stream.next()).await {
+            Ok(next) => next,
+            Err(_) => break Err(anyhow!("no reply from the server")),
+        };
+        let Some(message) = next else {
             break Ok(());
         };
         let message = match message {
