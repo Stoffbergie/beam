@@ -9,3 +9,4 @@ Contract notes for this repo:
 - The usage rows in `src/pages.ts` are the documentation: the homepage, its hidden descriptions for agents and the text that curl gets come from them.
 - Pages are monospace, monotone and framework-free, with system fonts only, matching keep.stoff.dev and reach.stoff.dev.
 - Tests are end-to-end in `tests/e2e` against the real Worker with the real CLI and real local servers. Cover user workflows, not internals.
+- `tests/e2e/properties.test.ts` holds fast-check properties run the same way: tunnel round trips, concurrency, WebSocket messages, name and host rules, takeover refusal and `--` arguments. A fixed bug that generated inputs can reach gets a property there; a visitor disconnecting is checked on production instead, because the local harness does not pass client aborts to the Durable Object.
