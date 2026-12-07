@@ -9,10 +9,12 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use tokio::sync::Notify;
 use tokio::task::AbortHandle;
 use tokio_tungstenite::tungstenite::{
     client::IntoClientRequest,
     http::{HeaderName, HeaderValue},
+    protocol::{frame::coding::CloseCode, CloseFrame},
     Message,
 };
 
@@ -22,6 +24,7 @@ const SOCKET_MESSAGE: u8 = 3;
 const CHUNK: usize = 256 * 1024;
 const PING_INTERVAL: Duration = Duration::from_secs(15);
 const SILENCE_LIMIT: Duration = Duration::from_secs(40);
+pub const CLOSE_WAIT: Duration = Duration::from_secs(2);
 const BUFFERED_BODY: usize = 32 * 1024 * 1024;
 const SKIPPED_REQUEST: [&str; 6] = [
     "host",
@@ -135,21 +138,30 @@ enum Outgoing<'a> {
     SocketClosed { id: u32, code: u16, reason: &'a str },
 }
 
-pub async fn run(name: &str, token: &str, target: Target) -> Result<()> {
+enum Ended {
+    Stopped,
+    Dropped,
+}
+
+pub async fn run(name: &str, token: &str, target: Target, stop: &Notify) -> Result<()> {
     let target = Arc::new(target);
     let mut delay = 1;
     let mut announced = false;
     loop {
         let started = Instant::now();
-        match session(name, token, &target, &mut announced).await {
+        match session(name, token, &target, &mut announced, stop).await {
+            Ok(Ended::Stopped) => return Ok(()),
             Err(error) if error.downcast_ref::<api::Refused>().is_some() => return Err(error),
             Err(error) => output::note(&format!("Disconnected: {error}. Reconnecting…")),
-            Ok(()) => output::note("Disconnected. Reconnecting…"),
+            Ok(Ended::Dropped) => output::note("Disconnected. Reconnecting…"),
         }
         if started.elapsed() > Duration::from_secs(30) {
             delay = 1;
         }
-        tokio::time::sleep(Duration::from_secs(delay)).await;
+        tokio::select! {
+            _ = tokio::time::sleep(Duration::from_secs(delay)) => {}
+            _ = stop.notified() => return Ok(()),
+        }
         delay = (delay * 2).min(30);
     }
 }
@@ -159,7 +171,8 @@ async fn session(
     token: &str,
     target: &Arc<Target>,
     announced: &mut bool,
-) -> Result<()> {
+    stop: &Notify,
+) -> Result<Ended> {
     let mut request = api::socket_url(name).into_client_request()?;
     request.headers_mut().insert(
         "Authorization",
@@ -168,7 +181,12 @@ async fn session(
     let socket = match tokio_tungstenite::connect_async(request).await {
         Ok((socket, _)) => socket,
         Err(tokio_tungstenite::tungstenite::Error::Http(response)) => {
-            return Err(api::Refused(response.status().as_u16()).into())
+            let retry_after = response
+                .headers()
+                .get("retry-after")
+                .and_then(|value| value.to_str().ok())
+                .and_then(|value| value.parse().ok());
+            return Err(api::Refused(response.status().as_u16(), retry_after).into());
         }
         Err(error) => return Err(error.into()),
     };
@@ -199,12 +217,25 @@ async fn session(
     let mut tasks: HashMap<u32, AbortHandle> = HashMap::new();
 
     let result = loop {
-        let next = match tokio::time::timeout(SILENCE_LIMIT, stream.next()).await {
+        let next = tokio::select! {
+            biased;
+            _ = stop.notified() => {
+                let frame = CloseFrame {
+                    code: CloseCode::Normal,
+                    reason: "".into(),
+                };
+                let _ = outbox.unbounded_send(Message::Close(Some(frame)));
+                while let Some(Ok(_)) = stream.next().await {}
+                break Ok(Ended::Stopped);
+            }
+            next = tokio::time::timeout(SILENCE_LIMIT, stream.next()) => next,
+        };
+        let next = match next {
             Ok(next) => next,
             Err(_) => break Err(anyhow!("no reply from the server")),
         };
         let Some(message) = next else {
-            break Ok(());
+            break Ok(Ended::Dropped);
         };
         let message = match message {
             Ok(message) => message,
@@ -217,7 +248,10 @@ async fn session(
                 let payload = bytes.slice(5..);
                 if kind == REQUEST_BODY {
                     if let Some(body) = bodies.get_mut(&id) {
-                        let _ = body.send(Ok(payload)).await;
+                        tokio::select! {
+                            _ = body.send(Ok(payload)) => {}
+                            _ = stop.notified() => stop.notify_one(),
+                        }
                     }
                 } else if kind == SOCKET_MESSAGE {
                     if let Some((local, _)) = sockets.get(&id) {
@@ -328,10 +362,10 @@ async fn session(
             Message::Close(frame) => {
                 if let Some(frame) = frame {
                     if u16::from(frame.code) == 4000 {
-                        break Err(api::Refused(4000).into());
+                        break Err(api::Refused(4000, None).into());
                     }
                 }
-                break Ok(());
+                break Ok(Ended::Dropped);
             }
             _ => {}
         }

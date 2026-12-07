@@ -62,18 +62,47 @@ async fn share(target: String, name: Option<String>, run: Vec<String>) -> Result
         child = Some(process);
     }
 
-    let result = until_interrupted(forward::run(&name, &token, target)).await;
+    let interrupted = tokio::sync::Notify::new();
+    let result = until_interrupted(
+        forward::run(&name, &token, target, &interrupted),
+        &interrupted,
+    )
+    .await;
     if let Some(mut child) = child {
         stop(&mut child).await;
     }
     result
 }
 
-async fn until_interrupted(task: impl std::future::Future<Output = Result<()>>) -> Result<()> {
+async fn until_interrupted(
+    task: impl std::future::Future<Output = Result<()>>,
+    stop: &tokio::sync::Notify,
+) -> Result<()> {
+    let mut task = std::pin::pin!(task);
     tokio::select! {
-        result = task => result,
-        _ = tokio::signal::ctrl_c() => Ok(()),
+        result = &mut task => return result,
+        _ = tokio::signal::ctrl_c() => {}
+        _ = terminated() => {}
     }
+    stop.notify_one();
+    let _ = tokio::time::timeout(forward::CLOSE_WAIT, task).await;
+    Ok(())
+}
+
+#[cfg(unix)]
+async fn terminated() {
+    use tokio::signal::unix::{signal, SignalKind};
+    match signal(SignalKind::terminate()) {
+        Ok(mut terminate) => {
+            terminate.recv().await;
+        }
+        Err(_) => std::future::pending().await,
+    }
+}
+
+#[cfg(not(unix))]
+async fn terminated() {
+    std::future::pending().await
 }
 
 fn command(run: &[String]) -> tokio::process::Command {
