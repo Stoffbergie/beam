@@ -21,6 +21,8 @@ type Passthrough = {
 
 const chunkSize = 256 * 1024;
 const responseTimeoutMs = 100_000;
+const reconnectGraceMs = 30_000;
+const normalClosure = 1000;
 const frame = { requestBody: 1, responseBody: 2, socketMessage: 3 } as const;
 const bodylessMethods = new Set(["GET", "HEAD", "OPTIONS", "DELETE"]);
 const hopByHop = new Set(["connection", "keep-alive", "proxy-connection", "transfer-encoding", "upgrade", "te", "trailer", "content-length"]);
@@ -28,6 +30,7 @@ const hopByHop = new Set(["connection", "keep-alive", "proxy-connection", "trans
 export class Beam extends DurableObject<Env> {
   private forwarder?: WebSocket;
   private connectionToken?: string;
+  private held?: { token: string; until: number };
   private pending = new Map<number, Pending>();
   private sockets = new Map<number, Passthrough>();
   private nextStream = 0;
@@ -46,6 +49,12 @@ export class Beam extends DurableObject<Env> {
     const token = request.headers.get("authorization")?.match(/^Bearer ([a-f0-9]{64})$/)?.[1];
     if (!token) return new Response("Connect with the beam CLI\n", { status: 400 });
     if (this.forwarder && this.connectionToken !== token) return new Response("That beam name is already in use\n", { status: 409 });
+    const heldMs = this.held && this.held.token !== token ? this.held.until - Date.now() : 0;
+    if (heldMs > 0) {
+      const seconds = Math.ceil(heldMs / 1000);
+      return new Response(`That beam name is held for its owner to reconnect. Try again in ${seconds} seconds\n`, { status: 409, headers: { "Retry-After": String(seconds) } });
+    }
+    this.held = undefined;
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
     server.accept();
@@ -53,13 +62,13 @@ export class Beam extends DurableObject<Env> {
     const previous = this.forwarder;
     if (previous) {
       previous.close(4000, "Replaced by a newer connection");
-      this.forwarderGone(previous);
+      this.forwarderGone(previous, true);
     }
     this.forwarder = server;
     this.connectionToken = token;
     server.addEventListener("message", (event) => this.fromForwarder(server, event.data));
-    server.addEventListener("close", () => this.forwarderGone(server));
-    server.addEventListener("error", () => this.forwarderGone(server));
+    server.addEventListener("close", (event) => this.forwarderGone(server, event.code === normalClosure));
+    server.addEventListener("error", () => this.forwarderGone(server, false));
     server.send(JSON.stringify({ t: "hello", url: publicUrl }));
     const protocols = (request.headers.get("sec-websocket-protocol") ?? "").split(",").map((value) => value.trim());
     const headers = protocols.includes("beam") ? { "Sec-WebSocket-Protocol": "beam" } : undefined;
@@ -260,8 +269,9 @@ export class Beam extends DurableObject<Env> {
     entry.wake?.();
   }
 
-  private forwarderGone(socket: WebSocket): void {
+  private forwarderGone(socket: WebSocket, clean: boolean): void {
     if (socket !== this.forwarder) return;
+    if (!clean && this.connectionToken) this.held = { token: this.connectionToken, until: Date.now() + reconnectGraceMs };
     this.forwarder = undefined;
     this.connectionToken = undefined;
     for (const stream of this.pending.keys()) this.fail(stream, 502, "Your machine disconnected\n");

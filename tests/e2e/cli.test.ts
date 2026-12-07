@@ -1,9 +1,8 @@
 import { strict as assert } from "node:assert";
-import { createServer, request as httpRequest } from "node:http";
-import type { AddressInfo } from "node:net";
-import { WebSocket, WebSocketServer } from "ws";
+import { request as httpRequest } from "node:http";
+import { WebSocket } from "ws";
 import { test } from "vite-plus/test";
-import { baseUrl, runCli, sleep, startCli, startLocal, traffic, trafficSocket, uniqueName, waitFor, textOf } from "../helpers/beam";
+import { baseUrl, runCli, sleep, startCli, startLocal, startRelay, traffic, trafficSocket, uniqueName, waitFor, textOf } from "../helpers/beam";
 
 const nameOf = (url: string) => new URL(url).hostname.split(".")[0];
 
@@ -295,32 +294,16 @@ test("another CLI cannot replace an active beam, but can use the name after it s
 
 test("the CLI reconnects to the same URL even when its old connection is still open", async () => {
   const local = await startLocal();
-  const proxy = createServer();
-  const sockets = new WebSocketServer({ server: proxy });
-  const connections: { client: WebSocket; upstream: WebSocket }[] = [];
-  sockets.on("connection", (client, request) => {
-    const upstream = new WebSocket(`${baseUrl.replace(/^http/, "ws")}${request.url}`, { headers: { authorization: request.headers.authorization ?? "" } });
-    connections.push({ client, upstream });
-    client.on("message", (data, binary) => {
-      if (upstream.readyState === WebSocket.OPEN) upstream.send(data, { binary });
-    });
-    upstream.on("message", (data, binary) => {
-      if (client.readyState === WebSocket.OPEN) client.send(data, { binary });
-    });
-    upstream.on("close", () => client.close());
-    upstream.on("error", () => client.close());
-  });
-  await new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", resolve));
-  const port = (proxy.address() as AddressInfo).port;
+  const relay = await startRelay();
   const name = uniqueName("reconnect");
-  const cli = await startCli([String(local.port), "--name", name], { baseUrl: `http://127.0.0.1:${port}` });
+  const cli = await startCli([String(local.port), "--name", name], { baseUrl: relay.url });
   try {
     assert.equal((await traffic(name, "/before-disconnect")).status, 200);
-    const original = connections[0];
+    const original = relay.connections[0];
     original.client.terminate();
     await waitFor(
       async () => {
-        if (connections.length <= 1 || original.upstream.readyState !== WebSocket.CLOSED) return undefined;
+        if (relay.connections.length <= 1 || original.upstream.readyState !== WebSocket.CLOSED) return undefined;
         const reply = await traffic(name, "/after-reconnect");
         return reply.status === 200 ? true : undefined;
       },
@@ -332,12 +315,7 @@ test("the CLI reconnects to the same URL even when its old connection is still o
     );
   } finally {
     cli.stop();
-    for (const { client, upstream } of connections) {
-      client.terminate();
-      upstream.terminate();
-    }
-    sockets.close();
-    await new Promise<void>((resolve) => proxy.close(() => resolve()));
+    await relay.close();
     await local.close();
   }
 });

@@ -49,7 +49,7 @@ For direct [Linux downloads](https://github.com/Stoffbergie/beam/releases/latest
 
 ## Security
 
-Anyone can start a beam without an account or token setup. Anyone with its URL can access your local server. An active beam cannot be replaced by someone else, but names are not reserved after disconnecting. Nothing is stored: requests pass straight through to your machine, and a URL shows an offline page as soon as beam stops.
+Anyone can start a beam without an account or token setup. Anyone with its URL can access your local server. An active beam cannot be replaced by someone else. If its connection drops, its name is held for 30 seconds so beam can reconnect; stopping beam frees the name at once. Nothing is stored: requests pass straight through to your machine, and a URL shows an offline page as soon as beam stops.
 
 ## Limits
 

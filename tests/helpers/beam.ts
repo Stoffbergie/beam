@@ -105,6 +105,44 @@ export async function startLocal(): Promise<Local> {
   };
 }
 
+export type Relay = { url: string; connections: { client: WebSocket; upstream: WebSocket }[]; refuseNew: (refuse: boolean) => void; close: () => Promise<void> };
+
+export async function startRelay(): Promise<Relay> {
+  const server = createServer();
+  const sockets = new WebSocketServer({ noServer: true });
+  const connections: Relay["connections"] = [];
+  let refusing = false;
+  server.on("upgrade", (request, socket, head) => {
+    if (refusing) return socket.destroy();
+    sockets.handleUpgrade(request, socket, head, (client) => {
+      const upstream = new WebSocket(`${baseUrl.replace(/^http/, "ws")}${request.url}`, { headers: { authorization: request.headers.authorization ?? "" } });
+      connections.push({ client, upstream });
+      client.on("message", (data, binary) => {
+        if (upstream.readyState === WebSocket.OPEN) upstream.send(data, { binary });
+      });
+      upstream.on("message", (data, binary) => {
+        if (client.readyState === WebSocket.OPEN) client.send(data, { binary });
+      });
+      upstream.on("close", () => client.close());
+      upstream.on("error", () => client.close());
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return {
+    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    connections,
+    refuseNew: (refuse) => (refusing = refuse),
+    close: async () => {
+      for (const { client, upstream } of connections) {
+        client.terminate();
+        upstream.terminate();
+      }
+      sockets.close();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  };
+}
+
 export async function waitFor<T>(check: () => T | undefined | Promise<T | undefined>, message: () => string, timeoutMs = 10_000): Promise<T> {
   const started = Date.now();
   while (Date.now() - started < timeoutMs) {

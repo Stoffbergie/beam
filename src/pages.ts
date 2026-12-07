@@ -39,7 +39,7 @@ function usage(domain: string): Section[] {
       rows: [
         ["beam 3000", "Share a port", `Give localhost:3000 a public https URL on ${domain}. WebSockets pass through, so hot reload works.`],
         ["beam 3000 -- npm run dev", "Start and share", "Start the command, wait for the port to open, then share it. Stopping beam stops the app."],
-        ["beam 3000 --name app", "Pick the URL", `Use a fixed URL like app.${domain} instead of a random one, if that name is available. Names are only held while connected.`]
+        ["beam 3000 --name app", "Pick the URL", `Use a fixed URL like app.${domain} instead of a random one, if that name is available. Names are held while connected and 30 s after a drop.`]
       ]
     },
     {
