@@ -44,21 +44,25 @@ pub fn connection_token() -> anyhow::Result<String> {
 }
 
 #[derive(Debug)]
-pub struct Refused(pub u16);
+pub struct Refused(pub u16, pub Option<u64>);
 
 impl std::fmt::Display for Refused {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self.0 {
-            400 => write!(
+        match (self.0, self.1) {
+            (400, _) => write!(
                 formatter,
                 "names use 1-32 lowercase letters, digits and dashes (400)"
             ),
-            409 => write!(
+            (409, Some(seconds)) => write!(
+                formatter,
+                "that beam name is held for its owner to reconnect; try again in {seconds} seconds (409)"
+            ),
+            (409, None) => write!(
                 formatter,
                 "that beam name is already in use; choose another with --name (409)"
             ),
-            4000 => write!(formatter, "another beam took over this name"),
-            code => write!(formatter, "beam refused to connect ({code})"),
+            (4000, _) => write!(formatter, "another beam took over this name"),
+            (code, _) => write!(formatter, "beam refused to connect ({code})"),
         }
     }
 }
