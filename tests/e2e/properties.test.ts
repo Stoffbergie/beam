@@ -6,7 +6,7 @@ import { join } from "node:path";
 import fc from "fast-check";
 import { afterAll, beforeAll, test } from "vite-plus/test";
 import { WebSocket } from "ws";
-import { baseUrl, runCli, startCli, startLocal, tunnelDomain, uniqueName, waitFor, type Cli, type Local } from "../helpers/beam";
+import { baseUrl, runCli, startCli, startLocal, startRelay, tunnelDomain, uniqueName, waitFor, type Cli, type Local } from "../helpers/beam";
 
 type Received = { method: string; url: string; headers: IncomingHttpHeaders; body: Buffer };
 type Plan = { status: number; headers: [string, string][]; body: Buffer; length?: number; delayMs: number };
@@ -297,6 +297,52 @@ test("no other CLI can take a beam that is in use", async () => {
   };
   await roundTrip(stillMine);
 });
+
+test("a dropped beam stays with its owner until it reconnects", async () => {
+  const owned = await startLocal();
+  const relay = await startRelay();
+  const victim = uniqueName("held");
+  const owner = await startCli([String(owned.port), "--name", victim], { baseUrl: relay.url });
+  try {
+    relay.refuseNew(true);
+    relay.connections[0].upstream.terminate();
+    await waitFor(
+      async () => ((await send(`${victim}.${tunnelDomain}`, "/", { method: "GET", headers: {} })).status === 502 ? true : undefined),
+      () => "The dropped beam did not go offline"
+    );
+    const stranger = await runCli([String(local.port), "--name", victim]);
+    assert.equal(stranger.code, 1);
+    assert.match(stranger.output, /held for its owner to reconnect; try again in ([1-9]|[12]\d|30) seconds/);
+    await fc.assert(
+      fc.asyncProperty(fc.stringMatching(/^[a-f0-9]{64}$/), async (token) => {
+        const socket = openSocket(`ws://127.0.0.1:${serverPort}/${victim}/connect`, [], { authorization: `Bearer ${token}` });
+        const refusal = await new Promise<{ status: number; retryAfter: number }>((resolve) => {
+          socket.once("unexpected-response", (_request, response) => resolve({ status: response.statusCode ?? 0, retryAfter: Number(response.headers["retry-after"]) }));
+          socket.once("open", () => resolve({ status: 101, retryAfter: 0 }));
+          socket.once("error", () => resolve({ status: 0, retryAfter: 0 }));
+        });
+        socket.terminate();
+        assert.equal(refusal.status, 409);
+        assert.ok(refusal.retryAfter >= 1 && refusal.retryAfter <= 30, `Retry-After ${refusal.retryAfter}`);
+      }),
+      { numRuns: 20 }
+    );
+    relay.refuseNew(false);
+    const answer = await waitFor(
+      async () => {
+        const reply = await send(`${victim}.${tunnelDomain}`, "/", { method: "GET", headers: {} });
+        return reply.status === 200 ? reply : undefined;
+      },
+      () => `The owner did not get its beam back\n${owner.output()}`,
+      20_000
+    );
+    assert.equal(JSON.parse(answer.body.toString()).host, `localhost:${owned.port}`);
+  } finally {
+    owner.stop();
+    await relay.close();
+    await owned.close();
+  }
+}, 40_000);
 
 test("the command after -- gets its arguments exactly as typed", async () => {
   const character = fc.constantFrom("a", "Z", " ", "'", '"', "\\", "$", "`", ";", "*", "&", "|", "-", "é", "😀", "\t");
