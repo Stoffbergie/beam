@@ -10,3 +10,10 @@ Contract notes for this repo:
 - Pages are monospace, monotone and framework-free, with system fonts only, matching keep.stoff.dev and reach.stoff.dev.
 - Tests are end-to-end in `tests/e2e` against the real Worker with the real CLI and real local servers. Cover user workflows, not internals.
 - `tests/e2e/properties.test.ts` holds fast-check properties run the same way: tunnel round trips, concurrency, WebSocket messages, name and host rules, takeover refusal, the hold after a dropped connection and `--` arguments. A fixed bug that generated inputs can reach gets a property there; a visitor disconnecting is checked on production instead, because the local harness does not pass client aborts to the Durable Object.
+
+## CI runs on Jog
+
+Jobs whose `runs-on` is `jog`, `jog-4vcpu`, `jog-8vcpu`, `jog-16vcpu`, or `jog-32vcpu` run on Jog (`https://usejog.com`), not on GitHub-hosted machines.
+Keep them on Jog: never switch a failing job back to `ubuntu-latest` to make it pass.
+If a job fails because a tool is missing, add a step that installs it.
+Sizes, prices, and preinstalled tools: https://usejog.com/llms.txt

@@ -15,7 +15,7 @@ concurrency:
 jobs:
   deploy:
     name: Test and deploy
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: jog
     timeout-minutes: 15
     environment: production
     steps:
