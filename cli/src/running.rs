@@ -5,6 +5,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+const KEEP_CRASHED: Duration = Duration::from_secs(24 * 60 * 60);
 const STOP_WAIT: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -55,20 +56,32 @@ fn without_scheme(url: &str) -> &str {
     url.split_once("://").map_or(url, |(_, rest)| rest)
 }
 
+#[derive(Serialize, Deserialize)]
+struct Entry {
+    #[serde(flatten)]
+    beam: Beam,
+    key: String,
+}
+
 pub struct Record {
     path: PathBuf,
     file: File,
 }
 
 impl Record {
-    pub async fn create(beam: &Beam) -> Result<Self> {
+    pub async fn create(beam: &Beam, key: &str) -> Result<Self> {
         let folder = folder()?;
         std::fs::create_dir_all(&folder)
             .with_context(|| format!("could not create {}", folder.display()))?;
+        forget_old(&folder);
         let path = entry_path(&beam.name)?;
         let mut file = lock(&path).await?;
         file.set_len(0)?;
-        file.write_all(serde_json::to_string(beam)?.as_bytes())?;
+        let entry = Entry {
+            beam: beam.clone(),
+            key: key.to_string(),
+        };
+        file.write_all(serde_json::to_string(&entry)?.as_bytes())?;
         Ok(Self { path, file })
     }
 }
@@ -81,8 +94,33 @@ impl Drop for Record {
     }
 }
 
+pub fn crashed_key(name: &str) -> Option<String> {
+    let path = entry_path(name).ok()?;
+    if is_running(&path) {
+        return None;
+    }
+    read(&path).map(|entry| entry.key)
+}
+
 fn entry_path(name: &str) -> Result<PathBuf> {
     Ok(folder()?.join(format!("{name}.{}.json", crate::api::server_host())))
+}
+
+fn forget_old(folder: &Path) {
+    let old = |path: &Path| {
+        let changed = path.metadata().and_then(|metadata| metadata.modified());
+        changed.is_ok_and(|changed| changed.elapsed().is_ok_and(|age| age > KEEP_CRASHED))
+    };
+    let running = list().unwrap_or_default();
+    let in_use = |path: &Path| {
+        is_running(path) || running.iter().any(|beam| beam.log.as_deref() == Some(path))
+    };
+    for file in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        let path = file.path();
+        if old(&path) && !in_use(&path) {
+            let _ = std::fs::remove_file(path);
+        }
+    }
 }
 
 pub fn list() -> Result<Vec<Beam>> {
@@ -148,8 +186,8 @@ fn entries() -> Result<Vec<(PathBuf, Beam)>> {
             .is_some_and(|extension| extension == "json")
             && is_running(&path)
         {
-            if let Some(beam) = read(&path) {
-                entries.push((path, beam));
+            if let Some(entry) = read(&path) {
+                entries.push((path, entry.beam));
             }
         }
     }
@@ -183,10 +221,10 @@ async fn lock(path: &Path) -> Result<File> {
 
 fn holder(path: &Path) -> Option<u32> {
     let running = is_running(path);
-    read(path).filter(|_| running).map(|beam| beam.pid)
+    read(path).filter(|_| running).map(|entry| entry.beam.pid)
 }
 
-fn read(path: &Path) -> Option<Beam> {
+fn read(path: &Path) -> Option<Entry> {
     serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()
 }
 

@@ -162,3 +162,26 @@ test("a mistyped command is refused instead of shared", async () => {
   assert.match(typo.output, /status is not a port or an address/);
   assert.equal((await runCli(["help"])).code, 0);
 });
+
+test("after a crash the same command gets its name straight back, and others wait", async () => {
+  const local = await startLocal();
+  const owner = { home: home() };
+  const name = uniqueName("crash");
+  const share = [String(local.port), "--name", name, "--background", "--json"];
+  try {
+    const first = JSON.parse((await runCli(share, owner)).output) as Started;
+    process.kill(first.pid, "SIGKILL");
+    await waitFor(
+      async () => ((await traffic(name, "/")).status === 502 ? true : undefined),
+      () => "the crashed beam stayed online"
+    );
+    assert.equal((await runCli(["ls", "--json"], owner)).output, "[]\n");
+    assert.match((await runCli(share)).output, /held for its owner/);
+    const second = await runCli(share, owner);
+    assert.equal(second.code, 0, second.output);
+    assert.equal((await traffic(name, "/")).status, 200);
+  } finally {
+    await runCli(["stop", "--all"], owner);
+    await local.close();
+  }
+});
