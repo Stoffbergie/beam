@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{Context, Result};
 use clap::Parser;
 
 mod api;
@@ -51,15 +51,15 @@ async fn share(target: String, name: Option<String>, run: Vec<String>) -> Result
         Some(name) => name,
         None => api::random_name()?,
     };
-    let mut child = None;
+    let mut app = None;
     if !run.is_empty() {
         output::note(&format!("Starting {}", run.join(" ")));
-        let mut process = command(&run).spawn()?;
-        if let Err(error) = forward::wait_for_port(&target, &mut process).await {
-            stop(&mut process).await;
+        let mut started = App::start(&run)?;
+        if let Err(error) = forward::wait_for_port(&target, &mut started.process).await {
+            started.stop().await;
             return Err(error);
         }
-        child = Some(process);
+        app = Some(started);
     }
 
     let interrupted = tokio::sync::Notify::new();
@@ -68,8 +68,8 @@ async fn share(target: String, name: Option<String>, run: Vec<String>) -> Result
         &interrupted,
     )
     .await;
-    if let Some(mut child) = child {
-        stop(&mut child).await;
+    if let Some(mut app) = app {
+        app.stop().await;
     }
     result
 }
@@ -132,15 +132,58 @@ fn command(run: &[String]) -> tokio::process::Command {
     process
 }
 
-async fn stop(child: &mut tokio::process::Child) {
+struct App {
+    process: tokio::process::Child,
     #[cfg(unix)]
-    if let Some(id) = child.id() {
-        let group = -(id as i32);
-        unsafe { libc::kill(group, libc::SIGTERM) };
-        let exited = tokio::time::timeout(std::time::Duration::from_secs(3), child.wait()).await;
-        if exited.is_err() {
-            unsafe { libc::kill(group, libc::SIGKILL) };
-        }
+    guard: tokio::process::Child,
+}
+
+impl App {
+    fn start(run: &[String]) -> Result<Self> {
+        let process = command(run).spawn()?;
+        #[cfg(unix)]
+        let guard = guard(process.id().context("the command exited at once")?)?;
+        Ok(Self {
+            process,
+            #[cfg(unix)]
+            guard,
+        })
     }
-    let _ = child.kill().await;
+
+    async fn stop(&mut self) {
+        #[cfg(unix)]
+        if let Some(id) = self.process.id() {
+            let group = -(id as i32);
+            unsafe { libc::kill(group, libc::SIGTERM) };
+            let whole_group_exits = async {
+                let _ = self.process.wait().await;
+                while unsafe { libc::kill(group, 0) } == 0 {
+                    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                }
+            };
+            let limit = std::time::Duration::from_secs(3);
+            if tokio::time::timeout(limit, whole_group_exits)
+                .await
+                .is_err()
+            {
+                unsafe { libc::kill(group, libc::SIGKILL) };
+            }
+        }
+        let _ = self.process.kill().await;
+        #[cfg(unix)]
+        let _ = self.guard.kill().await;
+    }
+}
+
+#[cfg(unix)]
+fn guard(app: u32) -> Result<tokio::process::Child> {
+    let mut shell = tokio::process::Command::new("sh");
+    shell
+        .args(["-c", "cat; kill -TERM \"-$0\""])
+        .arg(app.to_string())
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .process_group(0);
+    Ok(shell.spawn()?)
 }
