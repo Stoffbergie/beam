@@ -19,7 +19,7 @@ app.onError((error) => {
 app.get("/", (c) => {
   const origin = new URL(c.req.url).origin;
   if (wantsHtml(c.req.raw.headers)) return c.html(homePage(origin, c.env.TUNNEL_DOMAIN));
-  return text(homeText(c.env.TUNNEL_DOMAIN));
+  return text(homeText(origin, c.env.TUNNEL_DOMAIN));
 });
 
 app.get("/robots.txt", (c) => text(`User-agent: *\nAllow: /\nSitemap: ${new URL(c.req.url).origin}/sitemap.xml\n`));

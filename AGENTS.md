@@ -9,7 +9,7 @@ Contract notes for this repo:
 - The CLI and the Durable Object speak JSON control frames plus binary frames of `[type u8][stream id u32 BE][payload]`: 1 request body, 2 response body, 3 WebSocket message. Change both sides together.
 - In the Durable Object, streams must be read and written in the request context that created them. Response bodies are pull-based streams fed from an in-memory queue, and sockets that carry binary set `binaryType = "arraybuffer"`.
 - The usage rows in `src/pages.ts` are the documentation: the homepage, its hidden descriptions for agents and the text that curl gets come from them.
-- Tunnel hosts never see beam's own files: the Worker runs before the assets in `public/`, and only beam.stoff.dev falls back to them.
+- Tunnel hosts never see beam's own files: the Worker runs before the assets in `public/`, and only beam.stoff.dev falls back to them. `public/install.sh` is the installer.
 - Pages are monospace, monotone and framework-free, with system fonts only, matching keep.stoff.dev and reach.stoff.dev.
 - Tests are end-to-end in `tests/e2e` against the real Worker with the real CLI and real local servers. Cover user workflows, not internals.
 - `tests/e2e/properties.test.ts` holds fast-check properties run the same way: tunnel round trips, concurrency, WebSocket messages, name and host rules, takeover refusal, the hold after a dropped connection and `--` arguments. A fixed bug that generated inputs can reach gets a property there; a visitor disconnecting is checked on production instead, because the local harness does not pass client aborts to the Durable Object.

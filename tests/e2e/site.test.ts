@@ -16,6 +16,10 @@ test("browsers get the homepage and curl gets usage text", async () => {
   assert.match(text, /beam 3000 -- npm run dev/);
 });
 
+test("the installer is served from the homepage", async () => {
+  assert.match(await (await fetch(`${baseUrl}/install.sh`)).text(), /^#!\/bin\/sh/);
+});
+
 test("a shared app serves its own icons, not beam's", async () => {
   const icon = await fetch(`${baseUrl}/favicon.png`);
   assert.equal(icon.headers.get("content-type"), "image/png");
