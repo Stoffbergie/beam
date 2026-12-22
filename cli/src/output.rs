@@ -1,3 +1,4 @@
+use crate::running::Beam;
 use std::borrow::Cow;
 use std::fmt::{self, Display};
 use std::io::IsTerminal;
@@ -20,6 +21,15 @@ pub fn dim(text: &str) -> Cow<'_, str> {
 
 pub fn note(message: &str) {
     eprintln!("{}", dim(message));
+}
+
+pub fn started(beam: &Beam, stop: &str) {
+    let target = beam.target.trim_start_matches("http://");
+    println!("{} → {target}", beam.url);
+    if let Some(log) = &beam.log {
+        note(&format!("App output and requests: {}", log.display()));
+    }
+    note(&format!("Stop anytime: {stop}"));
 }
 
 pub fn request(method: &str, path: &str, status: u16, detail: impl Display) {
