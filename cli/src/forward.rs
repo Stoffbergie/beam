@@ -1,3 +1,4 @@
+use crate::running::{Beam, Record};
 use crate::{api, output};
 use anyhow::{anyhow, bail, Result};
 use bytes::Bytes;
@@ -140,18 +141,51 @@ enum Outgoing<'a> {
     SocketClosed { id: u32, code: u16, reason: &'a str },
 }
 
+#[derive(Default)]
+pub struct Announced {
+    done: bool,
+    record: Option<Record>,
+}
+
+impl Announced {
+    pub fn finish(self) {
+        drop(self.record);
+    }
+
+    async fn announce(&mut self, name: &str, url: String, target: &Target) {
+        println!("{url} → {}", target.display);
+        output::note("Stop anytime: Ctrl+C");
+        let beam = Beam {
+            name: name.to_string(),
+            url,
+            target: target.http.clone(),
+            pid: std::process::id(),
+        };
+        match Record::create(&beam).await {
+            Ok(record) => self.record = Some(record),
+            Err(error) => output::note(&format!("beam ls will not show this beam: {error:#}")),
+        }
+        self.done = true;
+    }
+}
+
 enum Ended {
     Stopped,
     Dropped,
 }
 
-pub async fn run(name: &str, token: &str, target: Target, stop: &Notify) -> Result<()> {
+pub async fn run(
+    name: &str,
+    token: &str,
+    target: Target,
+    announced: &mut Announced,
+    stop: &Notify,
+) -> Result<()> {
     let target = Arc::new(target);
     let mut delay = 1;
-    let mut announced = false;
     loop {
         let started = Instant::now();
-        match session(name, token, &target, &mut announced, stop).await {
+        match session(name, token, &target, announced, stop).await {
             Ok(Ended::Stopped) => return Ok(()),
             Err(error) if error.downcast_ref::<api::Refused>().is_some() => return Err(error),
             Err(error) => output::note(&format!("Disconnected: {error}. Reconnecting…")),
@@ -172,7 +206,7 @@ async fn session(
     name: &str,
     token: &str,
     target: &Arc<Target>,
-    announced: &mut bool,
+    announced: &mut Announced,
     stop: &Notify,
 ) -> Result<Ended> {
     let mut request = api::socket_url(name).into_client_request()?;
@@ -350,12 +384,10 @@ async fn session(
                         }
                     }
                     "hello" => {
-                        if *announced {
+                        if announced.done {
                             output::note("Reconnected");
                         } else if let Some(url) = control.url {
-                            println!("{url} → {}", target.display);
-                            output::note("Stop anytime: Ctrl+C");
-                            *announced = true;
+                            announced.announce(name, url, target).await;
                         }
                     }
                     _ => {}

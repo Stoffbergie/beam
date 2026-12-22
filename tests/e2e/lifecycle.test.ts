@@ -25,4 +25,5 @@ test("a mistyped command is refused instead of shared", async () => {
   const typo = await runCli(["status"]);
   assert.equal(typo.code, 1);
   assert.match(typo.output, /status is not a port or an address/);
+  assert.equal((await runCli(["help"])).code, 0);
 });

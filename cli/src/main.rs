@@ -1,19 +1,42 @@
 use anyhow::{Context, Result};
-use clap::Parser;
+use clap::{Parser, Subcommand};
 
 mod api;
 mod forward;
 mod output;
+mod running;
+
+const NOTHING_RUNNING: &str = "No beams are running on this machine";
+
+const EXAMPLES: &str = "Examples:
+  beam 3000                      Give localhost:3000 a public URL until Ctrl+C
+  beam 3000 --name app           Use a fixed URL like app.beam.stoff.dev
+  beam 3000 -- npm run dev       Start the app, wait for the port, then share it; stopping beam stops the app
+  beam ls                        List the beams running on this machine
+  beam stop app                  Stop one by name, port or URL; beam stop --all stops every one
+
+Set BEAM_URL to use another server. Catching webhooks? Use hook: https://hook.stoff.dev";
 
 #[derive(Parser)]
 #[command(
     name = "beam",
     version,
     about = "Share local servers through public HTTPS URLs.",
-    after_help = "Examples:\n  beam 3000                      Give localhost:3000 a public URL\n  beam 3000 --name app           Use a fixed URL like app.beam.stoff.dev\n  beam 3000 -- npm run dev       Start the app, wait for the port, then share it\n\nSet BEAM_URL to use another server.\nCatching webhooks? Use hook: https://hook.stoff.dev"
+    after_help = EXAMPLES,
+    args_conflicts_with_subcommands = true,
+    subcommand_negates_reqs = true
 )]
 struct Cli {
-    #[arg(required = true, help = "Local port or URL to share")]
+    #[command(subcommand)]
+    command: Option<Task>,
+
+    #[command(flatten)]
+    share: Option<Share>,
+}
+
+#[derive(clap::Args)]
+struct Share {
+    #[arg(help = "Local port or URL to share")]
     target: String,
 
     #[arg(short, long, help = "Fixed name for the URL instead of a random one")]
@@ -21,6 +44,24 @@ struct Cli {
 
     #[arg(last = true, help = "Command to start before sharing, after --")]
     run: Vec<String>,
+}
+
+#[derive(Subcommand)]
+enum Task {
+    #[command(about = "List the beams running on this machine", alias = "list")]
+    Ls,
+    #[command(about = "Stop a beam started on this machine")]
+    Stop {
+        #[arg(
+            required_unless_present = "all",
+            conflicts_with = "all",
+            help = "Name, port or URL of the beam"
+        )]
+        beam: Option<String>,
+
+        #[arg(long, help = "Stop every beam on this machine")]
+        all: bool,
+    },
 }
 
 fn main() {
@@ -31,6 +72,37 @@ fn main() {
 }
 
 fn run(cli: Cli) -> Result<()> {
+    match (cli.command, cli.share) {
+        (Some(Task::Ls), _) => list(),
+        (Some(Task::Stop { beam, .. }), _) => stop(beam.as_deref()),
+        (None, Some(options)) => runtime()?.block_on(share(options)),
+        (None, None) => unreachable!("clap requires a target or a subcommand"),
+    }
+}
+
+fn list() -> Result<()> {
+    let beams = running::list()?;
+    if beams.is_empty() {
+        output::note(NOTHING_RUNNING);
+    }
+    for beam in beams {
+        println!("{} → {} (pid {})", beam.url, beam.target, beam.pid);
+    }
+    Ok(())
+}
+
+fn stop(wanted: Option<&str>) -> Result<()> {
+    let stopped = running::stop(wanted)?;
+    if stopped.is_empty() {
+        output::note(NOTHING_RUNNING);
+    }
+    for beam in stopped {
+        println!("Stopped {}", beam.url);
+    }
+    Ok(())
+}
+
+fn runtime() -> Result<tokio::runtime::Runtime> {
     let mut runtime = tokio::runtime::Builder::new_multi_thread();
     if std::env::var_os("TOKIO_WORKER_THREADS").is_none() {
         let available = std::thread::available_parallelism()
@@ -38,23 +110,20 @@ fn run(cli: Cli) -> Result<()> {
             .unwrap_or(1);
         runtime.worker_threads(available.min(2));
     }
-    runtime
-        .enable_all()
-        .build()?
-        .block_on(share(cli.target, cli.name, cli.run))
+    Ok(runtime.enable_all().build()?)
 }
 
-async fn share(target: String, name: Option<String>, run: Vec<String>) -> Result<()> {
+async fn share(options: Share) -> Result<()> {
     let token = api::connection_token()?;
-    let target = forward::Target::parse(&target)?;
-    let name = match name {
+    let target = forward::Target::parse(&options.target)?;
+    let name = match options.name {
         Some(name) => name,
         None => api::random_name()?,
     };
     let mut app = None;
-    if !run.is_empty() {
-        output::note(&format!("Starting {}", run.join(" ")));
-        let mut started = App::start(&run)?;
+    if !options.run.is_empty() {
+        output::note(&format!("Starting {}", options.run.join(" ")));
+        let mut started = App::start(&options.run)?;
         if let Err(error) = forward::wait_for_port(&target, &mut started.process).await {
             started.stop().await;
             return Err(error);
@@ -62,15 +131,17 @@ async fn share(target: String, name: Option<String>, run: Vec<String>) -> Result
         app = Some(started);
     }
 
+    let mut announced = forward::Announced::default();
     let interrupted = tokio::sync::Notify::new();
     let result = until_interrupted(
-        forward::run(&name, &token, target, &interrupted),
+        forward::run(&name, &token, target, &mut announced, &interrupted),
         &interrupted,
     )
     .await;
     if let Some(mut app) = app {
         app.stop().await;
     }
+    announced.finish();
     result
 }
 
