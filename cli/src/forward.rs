@@ -65,8 +65,10 @@ impl Target {
         }
         let http = if input.contains("://") {
             input.to_string()
-        } else {
+        } else if input.contains(':') {
             format!("http://{input}")
+        } else {
+            bail!("{input} is not a port or an address; try beam 3000 or beam http://{input}");
         };
         let rest = http
             .split_once("://")
