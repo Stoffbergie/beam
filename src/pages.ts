@@ -86,12 +86,16 @@ ${sections.slice(0, 2).join("")}
 }
 
 export function offlinePage(host: string): string {
-  return layout(`${host} · beam`, `<h1>This beam is offline</h1>\n<p>Nothing is forwarding to it right now. Try again in a moment.</p>`, { description: "This beam is offline." });
+  const home = host.slice(host.indexOf(".") + 1);
+  return layout(`${host} · beam`, `<h1>This beam is offline</h1>\n<p>Nothing is forwarding to it right now. Try again in a moment.</p>`, {
+    description: "This beam is offline.",
+    assets: `https://${home}`
+  });
 }
 
 export const notFoundPage = layout("Not found · beam", `<h1>Not found</h1>\n<p>Nothing is beaming here.</p>`, { description: "Nothing is beaming here." });
 
-function layout(title: string, body: string, metadata: { description: string; url?: string; image?: string; index?: boolean }): string {
+function layout(title: string, body: string, metadata: { description: string; assets?: string; url?: string; image?: string; index?: boolean }): string {
   const social =
     metadata.url && metadata.image
       ? `<link rel="canonical" href="${escapeHtml(metadata.url)}">
@@ -119,8 +123,8 @@ function layout(title: string, body: string, metadata: { description: string; ur
 <meta name="description" content="${escapeHtml(metadata.description)}">
 <meta name="robots" content="${metadata.index ? "index, follow" : "noindex, nofollow"}">
 ${social}
-<link rel="icon" href="/favicon.png" type="image/png">
-<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="icon" href="${metadata.assets ?? ""}/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="${metadata.assets ?? ""}/apple-touch-icon.png">
 <style>${STYLE}</style>
 </head>
 <body>

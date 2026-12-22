@@ -8,7 +8,7 @@ export const app = new Hono<{ Bindings: Env }>({ router: new TrieRouter() });
 
 app.use("*", async (c, next) => {
   await next();
-  if (c.res.status !== 101) c.header("Cache-Control", "no-store");
+  if (c.res.status !== 101 && !c.res.headers.has("Cache-Control")) c.header("Cache-Control", "no-store");
 });
 
 app.onError((error) => {
@@ -39,7 +39,11 @@ app.get("/:name/connect", async (c) => {
   return c.env.BEAMS.getByName(name).fetch(new Request(`https://beam.internal/connect?url=${publicUrl}`, c.req.raw));
 });
 
-app.notFound((c) => (wantsHtml(c.req.raw.headers) ? c.html(notFoundPage, 404) : text("Not found\n", 404)));
+app.notFound(async (c) => {
+  const asset = await c.env.ASSETS.fetch(c.req.raw);
+  if (asset.status !== 404) return asset;
+  return wantsHtml(c.req.raw.headers) ? c.html(notFoundPage, 404) : text("Not found\n", 404);
+});
 
 function wantsHtml(headers: Headers): boolean {
   const crawler = /WhatsApp|facebookexternalhit|Facebot|meta-externalagent|Twitterbot|LinkedInBot|Slackbot|Discordbot|TelegramBot|Googlebot|bingbot/i;
