@@ -622,16 +622,28 @@ async fn passthrough(
     }
 }
 
+async fn is_open(port: u16) -> bool {
+    tokio::net::TcpStream::connect(("localhost", port))
+        .await
+        .is_ok()
+}
+
+pub async fn refuse_taken_port(target: &Target) -> Result<()> {
+    match target.port {
+        Some(port) if is_open(port).await => bail!(
+            "port {port} is already in use by something else, so the command was not started and nothing is shared; free the port or start the command on another one"
+        ),
+        _ => Ok(()),
+    }
+}
+
 pub async fn wait_for_port(target: &Target, child: &mut tokio::process::Child) -> Result<()> {
     let Some(port) = target.port else {
         return Ok(());
     };
     let started = Instant::now();
     while started.elapsed() < Duration::from_secs(60) {
-        if tokio::net::TcpStream::connect(("localhost", port))
-            .await
-            .is_ok()
-        {
+        if is_open(port).await {
             return Ok(());
         }
         if let Some(status) = child.try_wait()? {
