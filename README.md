@@ -40,15 +40,16 @@ For direct [Linux downloads](https://github.com/Stoffbergie/beam/releases/latest
 
 ## Use
 
-| Do this                     | With                       |
-| --------------------------- | -------------------------- |
-| Share localhost:3000        | `beam 3000`                |
-| Start an app and share it   | `beam 3000 -- npm run dev` |
-| Pick an available URL       | `beam 3000 --name app`     |
-| Share another local address | `beam 127.0.0.1:8080`      |
-| Share in the background     | `beam 3000 --background`   |
-| See what is running         | `beam ls`                  |
-| Stop a beam                 | `beam stop app`            |
+| Do this                     | With                            |
+| --------------------------- | ------------------------------- |
+| Share localhost:3000        | `beam 3000`                     |
+| Start an app and share it   | `beam 3000 -- npm run dev`      |
+| Pick an available URL       | `beam 3000 --name app`          |
+| Share another local address | `beam 127.0.0.1:8080`           |
+| Share in the background     | `beam 3000 --background`        |
+| Get the URL in a script     | `beam 3000 --background --json` |
+| See what is running         | `beam ls`                       |
+| Stop a beam                 | `beam stop app`                 |
 
 ## Security
 

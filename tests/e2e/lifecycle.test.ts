@@ -1,9 +1,11 @@
 import { strict as assert } from "node:assert";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "vite-plus/test";
-import { runCli, startCli, startLocal, waitFor } from "../helpers/beam";
+import { runCli, startCli, startLocal, traffic, uniqueName, waitFor } from "../helpers/beam";
+
+type Started = { name: string; url: string; target: string; pid: number; log: string; listening: boolean };
 
 const home = () => mkdtempSync(join(tmpdir(), "beam-home-"));
 const answers = (port: number) =>
@@ -11,6 +13,37 @@ const answers = (port: number) =>
     () => true,
     () => false
   );
+
+test("a background beam returns JSON once the URL works, is listed, and stops by port", async () => {
+  const local = await startLocal();
+  const options = { home: home() };
+  const name = uniqueName("bg");
+  try {
+    const started = await runCli([String(local.port), "--name", name, "--background", "--json"], options);
+    assert.equal(started.code, 0, started.output);
+    const beam = JSON.parse(started.output) as Started;
+    assert.equal(beam.url, `https://${name}.beam.test`);
+    assert.equal(beam.listening, true);
+    assert.equal((await traffic(name, "/")).status, 200);
+
+    const listed = JSON.parse((await runCli(["ls", "--json"], options)).output) as Started[];
+    assert.deepEqual(listed, [beam]);
+
+    const stopped = await runCli(["stop", String(local.port)], options);
+    assert.equal(stopped.output, `Stopped ${beam.url}\n`);
+    assert.equal((await traffic(name, "/")).status, 502);
+    assert.equal((await runCli(["ls", "--json"], options)).output, "[]\n");
+    const plain = await runCli([String(local.port), "--name", name, "--background"], options);
+    assert.match(plain.output, new RegExp(`Stop anytime: beam stop ${name}\\n`));
+    assert.equal((await runCli(["stop", `localhost:${local.port}`], options)).code, 0);
+    const again = await runCli(["stop", name], options);
+    assert.equal(again.code, 1);
+    assert.match(again.output, /no beam is running/);
+  } finally {
+    await runCli(["stop", "--all"], options);
+    await local.close();
+  }
+});
 
 test("a background beam that cannot start reports why and leaves nothing running", async () => {
   const options = { home: home() };
@@ -20,7 +53,21 @@ test("a background beam that cannot start reports why and leaves nothing running
   const crashed = await runCli(["3999", "--background", "--", "node", "-e", "console.error('no database'); process.exit(3)"], options);
   assert.equal(crashed.code, 1);
   assert.match(crashed.output, /no database[\s\S]*before port 3999 opened/);
-  assert.match((await runCli(["ls"], options)).output, /No beams are running/);
+  assert.equal((await runCli(["ls", "--json"], options)).output, "[]\n");
+});
+
+test("sharing a port nobody listens on says so", async () => {
+  const local = await startLocal();
+  await local.close();
+  const cli = await startCli([String(local.port)]);
+  try {
+    await waitFor(
+      () => (cli.output().includes(`Nothing is listening on localhost:${local.port}.`) ? true : undefined),
+      () => cli.output()
+    );
+  } finally {
+    cli.stop();
+  }
 });
 
 test("killing beam outright still stops the app it started", async () => {
@@ -34,6 +81,20 @@ test("killing beam outright still stops the app it started", async () => {
     async () => ((await answers(probe.port)) ? undefined : true),
     () => "the app outlived beam"
   );
+});
+
+test("a background beam says where the app's output goes", async () => {
+  const probe = await startLocal();
+  await probe.close();
+  const options = { home: home() };
+  const app = `console.log("login code 1234"); require("http").createServer((q, r) => r.end("app")).listen(${probe.port}, "127.0.0.1")`;
+  const started = await runCli([String(probe.port), "--background", "--json", "--", "node", "-e", app], options);
+  try {
+    const { log } = JSON.parse(started.output) as Started;
+    assert.match(readFileSync(log, "utf8"), /login code 1234/);
+  } finally {
+    await runCli(["stop", "--all"], options);
+  }
 });
 
 const slowApp = (port: number) => `process.on("SIGTERM", () => setTimeout(() => process.exit(), 1500)); require("http").createServer((q, r) => r.end("app")).listen(${port}, "127.0.0.1")`;
@@ -54,6 +115,30 @@ test("beam stop returns once an app started through npm has really stopped", asy
     }
   } finally {
     await runCli(["stop", "--all"], options);
+  }
+});
+
+test("a name can move to another port while its old app is still shutting down", async () => {
+  const [probe, next] = [await startLocal(), await startLocal()];
+  await probe.close();
+  const options = { home: home() };
+  const name = uniqueName("move");
+  try {
+    await runCli([String(probe.port), "--name", name, "--background", "--", "node", "-e", slowApp(probe.port)], options);
+    const stopping = runCli(["stop", name], options);
+    await waitFor(
+      async () => ((await traffic(name, "/")).status === 502 ? true : undefined),
+      () => "the old beam stayed online"
+    );
+    const moved = await runCli([String(next.port), "--name", name, "--background", "--json"], options);
+    assert.equal(moved.code, 0, moved.output);
+    assert.match((await stopping).output, /^Stopped /);
+    assert.equal((await traffic(name, "/")).status, 200);
+    const listed = JSON.parse((await runCli(["ls", "--json"], options)).output) as Started[];
+    assert.deepEqual(listed, [JSON.parse(moved.output)]);
+  } finally {
+    await runCli(["stop", "--all"], options);
+    await next.close();
   }
 });
 
