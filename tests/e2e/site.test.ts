@@ -16,7 +16,12 @@ test("browsers get the homepage and curl gets usage text", async () => {
   assert.match(text, /beam 3000 -- npm run dev/);
 });
 
-test("the installer is served from the homepage", async () => {
+test("automation gets the guide wherever it looks for it", async () => {
+  const guide = await (await fetch(baseUrl)).text();
+  const negotiated = await fetch(baseUrl, { headers: { Accept: "text/markdown, text/html;q=0.9" } });
+  assert.equal(await negotiated.text(), guide);
+  assert.equal(await (await fetch(`${baseUrl}/llms.txt`)).text(), guide);
+  assert.match(await (await fetch(`${baseUrl}/nope`)).text(), /llms\.txt/);
   assert.match(await (await fetch(`${baseUrl}/install.sh`)).text(), /^#!\/bin\/sh/);
 });
 

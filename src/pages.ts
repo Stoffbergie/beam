@@ -1,3 +1,5 @@
+import { reservedNames } from "./names";
+
 const SOURCE_URL = "https://github.com/Stoffbergie/beam";
 const TAGLINE = "Share local servers through public HTTPS URLs.";
 const HTML_ENTITIES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
@@ -29,7 +31,7 @@ type Row = [command: string, label: string, description: string];
 type Section = { title: string; rows: Row[] };
 
 const AUTOMATION_GUIDANCE =
-  "Agents and automation: beam serves a local port on a public URL without an account or setup. Anyone with the URL can access the local server while beam is running. To catch or replay webhooks, use hook.stoff.dev instead.";
+  "Agents and automation: run beam 3000 --background --json. It returns once the URL is public and prints one JSON object with url, name, target, pid, log and listening. log is the file with your app's output and the requests; listening is false while nothing answers on your port. Stop it with beam stop 3000. No account or setup. Anyone with the URL can reach that local server while beam runs, so share only what you mean to and stop it when done. To catch or replay webhooks, use hook.stoff.dev instead.";
 
 function usage(origin: string, domain: string): Section[] {
   return [
@@ -43,9 +45,16 @@ function usage(origin: string, domain: string): Section[] {
     {
       title: "Use",
       rows: [
-        ["beam 3000", "Share a port", `Give localhost:3000 a public https URL on ${domain}. WebSockets pass through, so hot reload works.`],
-        ["beam 3000 -- npm run dev", "Start and share", "Start the command, wait for the port to open, then share it. Stopping beam stops the app."],
-        ["beam 3000 --name app", "Pick the URL", `Use a fixed URL like app.${domain} instead of a random one, if that name is available. Names are held while connected and 30 s after a drop.`]
+        ["beam 3000", "Share a port", `Give localhost:3000 a public https URL on ${domain} until Ctrl+C. WebSockets and streaming work, so hot reload does too.`],
+        [
+          "beam 3000 -- npm run dev",
+          "Start and share",
+          "Start the command, wait for the port to open, then share it. beam does not set PORT, and it refuses a port that something else already uses. Stopping beam stops the app."
+        ],
+        ["beam 3000 --name app", "Pick the URL", `Use https://app.${domain} instead of a random name, if it is free.`],
+        ["beam 3000 --background", "Keep it running", "Return once the URL is public and keep sharing. Works with --name, --json and -- too."],
+        ["beam ls", "See what runs", "List the beams running on this machine with their URLs, also as --json."],
+        ["beam stop app", "Stop one", "Stop a beam by name, port or URL, and the app it started. beam stop --all stops every one."]
       ]
     },
     {
@@ -55,7 +64,17 @@ function usage(origin: string, domain: string): Section[] {
   ];
 }
 
-const LIMITS = "A URL works while beam is running and shows an offline page when it stops. A request waits up to 100 seconds for your server. Catching webhooks without a server? Use hook.stoff.dev.";
+function facts(domain: string): string[] {
+  return [
+    'A URL works while beam is running. Once beam stops, it says "This beam is offline" right away, with a 502 for tools and a 503 for browsers.',
+    "You can restart your server at any time: the URL stays, and visitors get a 502 until the port is back.",
+    `If your app only accepts known hosts, pick the name first and allow app.${domain} before you start the app. Your app sees Host: localhost:3000 and X-Forwarded-Host: app.${domain}.`,
+    "One upload can be up to 100 MB, and a request waits up to 100 seconds for your server to answer.",
+    `Names are 1-32 lowercase letters, digits and dashes. Reserved: ${reservedNames.join(", ")}.`,
+    "A name in use is refused. If beam crashes, run it again on the same machine with the same --name, even one beam picked for you, and it gets its URL straight back. For anyone else the name stays held for 30 seconds. beam stop frees it at once.",
+    "To move a URL to another port, run beam stop app and then beam 4000 --name app. Visitors notice for about a second."
+  ];
+}
 
 export function homeText(origin: string, domain: string): string {
   const lines = [`beam: ${TAGLINE}`, "", AUTOMATION_GUIDANCE, ""];
@@ -65,7 +84,7 @@ export function homeText(origin: string, domain: string): string {
     for (const [command, , description] of section.rows) lines.push(`  ${command.padEnd(width)}  # ${description}`);
     lines.push("");
   }
-  lines.push(LIMITS, "");
+  lines.push("GOOD TO KNOW", ...facts(domain).map((fact) => `  - ${fact}`), "");
   return lines.join("\n");
 }
 
@@ -79,8 +98,10 @@ export function homePage(origin: string, domain: string): string {
     `<h1>${TAGLINE}</h1>
 <p hidden id="automation">${escapeHtml(AUTOMATION_GUIDANCE)}</p>
 ${sections.slice(0, 2).join("")}
-<details><summary>More options</summary>${sections.slice(2).join("")}<p>${escapeHtml(LIMITS)}</p></details>
-<footer><p><a href="${SOURCE_URL}">Source</a></p></footer>
+<details><summary>More options</summary>${sections.slice(2).join("")}${facts(domain)
+      .map((fact) => `<p>${escapeHtml(fact)}</p>`)
+      .join("")}</details>
+<footer><p><a href="${SOURCE_URL}">Source</a> · <a href="/llms.txt">Agent guide</a></p></footer>
 <script type="application/ld+json">${JSON.stringify({ "@context": "https://schema.org", "@type": "WebSite", name: "beam", url: `${origin}/`, description: TAGLINE })}</script>`,
     {
       description: TAGLINE,
