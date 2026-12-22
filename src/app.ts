@@ -1,7 +1,7 @@
 import { HonoBase as Hono } from "hono/hono-base";
 import { TrieRouter } from "hono/router/trie-router";
 import type { Env } from "./env";
-import { validName } from "./names";
+import { nameProblem } from "./names";
 import { homePage, homeText, notFoundPage } from "./pages";
 
 export const app = new Hono<{ Bindings: Env }>({ router: new TrieRouter() });
@@ -33,7 +33,9 @@ app.get("/sitemap.xml", (c) => {
 
 app.get("/:name/connect", async (c) => {
   const name = c.req.param("name");
-  if (!validName(name)) return text("Names use 1-32 lowercase letters, digits and dashes\n", 400);
+  const problem = nameProblem(name);
+  if (problem === "format") return text("Names use 1-32 lowercase letters, digits and dashes\n", 400);
+  if (problem === "reserved") return text("That name is reserved by beam; choose another\n", 422);
   if (c.req.header("upgrade")?.toLowerCase() !== "websocket") return text("Connect with a WebSocket\n", 426);
   const publicUrl = encodeURIComponent(`https://${name}.${c.env.TUNNEL_DOMAIN}`);
   return c.env.BEAMS.getByName(name).fetch(new Request(`https://beam.internal/connect?url=${publicUrl}`, c.req.raw));

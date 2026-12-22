@@ -237,9 +237,9 @@ test("connect accepts exactly the names the rules allow", async () => {
     fc.asyncProperty(anyLabel, async (label) => {
       if (label === "" || label === "." || label === ".." || label.includes("/")) return;
       const answer = await send(tunnelDomain, `/${encodeURIComponent(label)}/connect`, { method: "GET", headers: {} });
-      const allowed = namePattern.test(label) && !reserved.includes(label);
       const detail = `${JSON.stringify(label)} answered ${answer.status} ${answer.body.toString()}`;
-      if (allowed) assert.equal(answer.status, 426, detail);
+      if (reserved.includes(label)) assert.equal(answer.status, 422, detail);
+      else if (namePattern.test(label)) assert.equal(answer.status, 426, detail);
       else assert.ok(answer.status === 400 && answer.body.toString().startsWith("Names use"), detail);
     }),
     { numRuns: 120 }
