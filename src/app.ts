@@ -18,9 +18,12 @@ app.onError((error) => {
 
 app.get("/", (c) => {
   const origin = new URL(c.req.url).origin;
-  if (wantsHtml(c.req.raw.headers)) return c.html(homePage(origin, c.env.TUNNEL_DOMAIN));
+  const headers = c.req.raw.headers;
+  if (wantsHtml(headers) && !prefersMarkdown(headers)) return c.html(homePage(origin, c.env.TUNNEL_DOMAIN));
   return text(homeText(origin, c.env.TUNNEL_DOMAIN));
 });
+
+app.get("/llms.txt", (c) => text(homeText(new URL(c.req.url).origin, c.env.TUNNEL_DOMAIN)));
 
 app.get("/robots.txt", (c) => text(`User-agent: *\nAllow: /\nSitemap: ${new URL(c.req.url).origin}/sitemap.xml\n`));
 
@@ -44,12 +47,17 @@ app.get("/:name/connect", async (c) => {
 app.notFound(async (c) => {
   const asset = await c.env.ASSETS.fetch(c.req.raw);
   if (asset.status !== 404) return asset;
-  return wantsHtml(c.req.raw.headers) ? c.html(notFoundPage, 404) : text("Not found\n", 404);
+  const origin = new URL(c.req.url).origin;
+  return wantsHtml(c.req.raw.headers) ? c.html(notFoundPage, 404) : text(`Not found. The whole guide is at ${origin}/llms.txt\n`, 404);
 });
 
 function wantsHtml(headers: Headers): boolean {
   const crawler = /WhatsApp|facebookexternalhit|Facebot|meta-externalagent|Twitterbot|LinkedInBot|Slackbot|Discordbot|TelegramBot|Googlebot|bingbot/i;
   return (headers.get("accept") ?? "").includes("text/html") || crawler.test(headers.get("user-agent") ?? "");
+}
+
+function prefersMarkdown(headers: Headers): boolean {
+  return (headers.get("accept") ?? "").includes("text/markdown");
 }
 
 function text(body: string, status = 200): Response {

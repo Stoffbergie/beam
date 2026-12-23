@@ -46,16 +46,16 @@ It installs to `~/.local/bin`; for another folder end the command with `| BEAM_I
 
 ## Use
 
-| Do this                     | With                            |
-| --------------------------- | ------------------------------- |
-| Share localhost:3000        | `beam 3000`                     |
-| Start an app and share it   | `beam 3000 -- npm run dev`      |
-| Pick an available URL       | `beam 3000 --name app`          |
-| Share another local address | `beam 127.0.0.1:8080`           |
-| Share in the background     | `beam 3000 --background`        |
-| Get the URL in a script     | `beam 3000 --background --json` |
-| See what is running         | `beam ls`                       |
-| Stop a beam                 | `beam stop app`                 |
+| Do this                     | With                                |
+| --------------------------- | ----------------------------------- |
+| Share localhost:3000        | `beam 3000`                         |
+| Start an app and share it   | `beam 3000 -- npm run dev`          |
+| Pick an available URL       | `beam 3000 --name app`              |
+| Share another local address | `beam 127.0.0.1:8080`               |
+| Share in the background     | `beam 3000 --background`            |
+| Get the URL in a script     | `beam 3000 --background --json`     |
+| See what is running         | `beam ls`                           |
+| Stop a beam                 | `beam stop app` or `beam stop 3000` |
 
 ## Security
 
@@ -66,6 +66,7 @@ Anyone can start a beam without an account or token setup. Anyone with its URL c
 | Item          | Limit                         |
 | ------------- | ----------------------------- |
 | Response wait | 100 seconds                   |
+| One upload    | 100 MB                        |
 | Lifetime      | While the beam CLI is running |
 
 ## How it works

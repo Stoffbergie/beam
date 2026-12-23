@@ -1,5 +1,5 @@
 const namePattern = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/;
-const reservedNames = ["www", "mail", "beam", "api", "admin", "smtp", "mx", "ftp"];
+export const reservedNames = ["www", "mail", "beam", "api", "admin", "smtp", "mx", "ftp"];
 
 export function nameProblem(name: string): "format" | "reserved" | null {
   if (!namePattern.test(name)) return "format";

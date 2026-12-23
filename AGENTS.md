@@ -8,7 +8,7 @@ Contract notes for this repo:
 - With nothing connected, a beam URL answers 503 with an offline page for browsers and 502 text otherwise. Durable Objects from the old recording version clear their storage when their alarm fires.
 - The CLI and the Durable Object speak JSON control frames plus binary frames of `[type u8][stream id u32 BE][payload]`: 1 request body, 2 response body, 3 WebSocket message. Change both sides together.
 - In the Durable Object, streams must be read and written in the request context that created them. Response bodies are pull-based streams fed from an in-memory queue, and sockets that carry binary set `binaryType = "arraybuffer"`.
-- The usage rows in `src/pages.ts` are the documentation: the homepage, its hidden descriptions for agents and the text that curl gets come from them.
+- The usage rows and facts in `src/pages.ts` are the documentation: the homepage, its hidden descriptions for agents, `/llms.txt` and the text that curl gets come from them. Keep them in step with the CLI's `--help`.
 - Tunnel hosts never see beam's own files: the Worker runs before the assets in `public/`, and only beam.stoff.dev falls back to them. `public/install.sh` is the installer.
 - Pages are monospace, monotone and framework-free, with system fonts only, matching keep.stoff.dev and reach.stoff.dev.
 - Tests are end-to-end in `tests/e2e` against the real Worker with the real CLI and real local servers. Cover user workflows, not internals.
