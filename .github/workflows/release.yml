@@ -56,6 +56,9 @@ jobs:
           - target: aarch64-unknown-linux-gnu
             os: jog
             name: beam-aarch64-unknown-linux-gnu
+          - target: aarch64-unknown-linux-musl
+            os: jog
+            name: beam-aarch64-unknown-linux-musl
           - target: x86_64-apple-darwin
             os: macos-latest
             name: beam-x86_64-apple-darwin
@@ -85,11 +88,24 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y musl-tools
 
+      - name: Install Zig (Linux ARM musl)
+        if: matrix.target == 'aarch64-unknown-linux-musl'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/zig"
+          "$RUNNER_TEMP/zig/bin/pip" install cargo-zigbuild==0.25.1 ziglang==0.17.1
+          echo "$RUNNER_TEMP/zig/bin" >> "$GITHUB_PATH"
+
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: cli
 
+      - name: Build (Linux ARM musl)
+        if: matrix.target == 'aarch64-unknown-linux-musl'
+        working-directory: cli
+        run: cargo zigbuild --release --target ${{ matrix.target }}
+
       - name: Build
+        if: matrix.target != 'aarch64-unknown-linux-musl'
         working-directory: cli
         run: cargo build --release --target ${{ matrix.target }}
         env:
@@ -182,6 +198,7 @@ jobs:
           test -f release/beam-x86_64-unknown-linux-gnu.tar.gz
           test -f release/beam-x86_64-unknown-linux-musl.tar.gz
           test -f release/beam-aarch64-unknown-linux-gnu.tar.gz
+          test -f release/beam-aarch64-unknown-linux-musl.tar.gz
           test -f release/beam-x86_64-apple-darwin.tar.gz
           test -f release/beam-aarch64-apple-darwin.tar.gz
           test -f release/beam-x86_64-pc-windows-msvc.zip
