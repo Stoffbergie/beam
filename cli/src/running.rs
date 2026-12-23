@@ -13,6 +13,8 @@ pub struct Beam {
     pub url: String,
     pub target: String,
     pub pid: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub log: Option<PathBuf>,
 }
 
 impl Beam {
@@ -52,6 +54,7 @@ impl Drop for Record {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.path);
         let _ = self.file.unlock();
+        let _ = log_path(std::process::id()).map(std::fs::remove_file);
     }
 }
 
@@ -93,7 +96,15 @@ pub fn stop(wanted: Option<&str>) -> Result<Vec<Beam>> {
     Ok(chosen.into_iter().map(|(_, beam)| beam).collect())
 }
 
-fn folder() -> Result<PathBuf> {
+pub fn find(pid: u32) -> Result<Option<Beam>> {
+    Ok(list()?.into_iter().find(|beam| beam.pid == pid))
+}
+
+pub fn log_path(pid: u32) -> Result<PathBuf> {
+    Ok(folder()?.join(format!("{pid}.log")))
+}
+
+pub fn folder() -> Result<PathBuf> {
     let set = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
     let state = set("XDG_STATE_HOME")
         .or_else(|| set("LOCALAPPDATA"))

@@ -1,5 +1,5 @@
 use crate::running::{Beam, Record};
-use crate::{api, output};
+use crate::{api, background, output};
 use anyhow::{anyhow, bail, Result};
 use bytes::Bytes;
 use futures_channel::mpsc;
@@ -153,19 +153,19 @@ impl Announced {
     }
 
     async fn announce(&mut self, name: &str, url: String, target: &Target) {
-        println!("{url} → {}", target.display);
-        output::note("Stop anytime: Ctrl+C");
         let beam = Beam {
             name: name.to_string(),
             url,
             target: target.http.clone(),
             pid: std::process::id(),
+            log: background::log(),
         };
         match Record::create(&beam).await {
             Ok(record) => self.record = Some(record),
             Err(error) => output::note(&format!("beam ls will not show this beam: {error:#}")),
         }
         self.done = true;
+        output::started(&beam, "Ctrl+C");
     }
 }
 

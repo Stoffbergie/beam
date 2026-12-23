@@ -2,6 +2,7 @@ use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 
 mod api;
+mod background;
 mod forward;
 mod output;
 mod running;
@@ -10,6 +11,7 @@ const NOTHING_RUNNING: &str = "No beams are running on this machine";
 
 const EXAMPLES: &str = "Examples:
   beam 3000                      Give localhost:3000 a public URL until Ctrl+C
+  beam 3000 --background         Print the public URL and return; stop it with beam stop 3000
   beam 3000 --name app           Use a fixed URL like app.beam.stoff.dev
   beam 3000 -- npm run dev       Start the app, wait for the port, then share it; stopping beam stops the app
   beam ls                        List the beams running on this machine
@@ -41,6 +43,13 @@ struct Share {
 
     #[arg(short, long, help = "Fixed name for the URL instead of a random one")]
     name: Option<String>,
+
+    #[arg(
+        short,
+        long,
+        help = "Return once the URL is public and keep sharing in the background"
+    )]
+    background: bool,
 
     #[arg(last = true, help = "Command to start before sharing, after --")]
     run: Vec<String>,
@@ -75,6 +84,12 @@ fn run(cli: Cli) -> Result<()> {
     match (cli.command, cli.share) {
         (Some(Task::Ls), _) => list(),
         (Some(Task::Stop { beam, .. }), _) => stop(beam.as_deref()),
+        (None, Some(share)) if share.background && !background::is_child() => {
+            let beam = background::start()?;
+            let stop = format!("beam stop {}", beam.name);
+            output::started(&beam, &stop);
+            Ok(())
+        }
         (None, Some(options)) => runtime()?.block_on(share(options)),
         (None, None) => unreachable!("clap requires a target or a subcommand"),
     }
@@ -114,12 +129,12 @@ fn runtime() -> Result<tokio::runtime::Runtime> {
 }
 
 async fn share(options: Share) -> Result<()> {
-    let token = api::connection_token()?;
     let target = forward::Target::parse(&options.target)?;
     let name = match options.name {
         Some(name) => name,
         None => api::random_name()?,
     };
+    let token = api::connection_token()?;
     let mut app = None;
     if !options.run.is_empty() {
         output::note(&format!("Starting {}", options.run.join(" ")));
@@ -196,6 +211,7 @@ fn command(run: &[String]) -> tokio::process::Command {
         [] => unreachable!("command is only built when one was given"),
     };
     process
+        .env_remove(background::CHILD)
         .stdin(std::process::Stdio::null())
         .kill_on_drop(true);
     #[cfg(unix)]
