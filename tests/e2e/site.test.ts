@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { test } from "vite-plus/test";
-import { baseUrl } from "../helpers/beam";
+import { baseUrl, traffic } from "../helpers/beam";
 
 test("browsers get the homepage and curl gets usage text", async () => {
   const page = await fetch(baseUrl, { headers: { Accept: "text/html" } });
@@ -14,4 +14,10 @@ test("browsers get the homepage and curl gets usage text", async () => {
   const text = await (await fetch(baseUrl)).text();
   assert.match(text, /^beam: Share local servers through public HTTPS URLs\.\n\nAgents and automation:/);
   assert.match(text, /beam 3000 -- npm run dev/);
+});
+
+test("a shared app serves its own icons, not beam's", async () => {
+  const icon = await fetch(`${baseUrl}/favicon.png`);
+  assert.equal(icon.headers.get("content-type"), "image/png");
+  assert.equal((await traffic("nobody", "/favicon.png")).text, "This beam is offline\n");
 });
