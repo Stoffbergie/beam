@@ -1,7 +1,8 @@
-use crate::running::Beam;
+use crate::running::{Beam, Listed};
 use std::borrow::Cow;
 use std::fmt::{self, Display};
 use std::io::IsTerminal;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::LazyLock;
 use std::time::Duration;
 
@@ -10,6 +11,8 @@ static COLOR: LazyLock<bool> = LazyLock::new(|| {
         && std::env::var_os("NO_COLOR").is_none()
         && !std::env::var("TERM").is_ok_and(|term| term == "dumb")
 });
+
+static REQUESTS_TO_STDERR: AtomicBool = AtomicBool::new(false);
 
 pub fn dim(text: &str) -> Cow<'_, str> {
     if *COLOR {
@@ -23,20 +26,40 @@ pub fn note(message: &str) {
     eprintln!("{}", dim(message));
 }
 
-pub fn started(beam: &Beam, stop: &str) {
-    let target = beam.target.trim_start_matches("http://");
-    println!("{} → {target}", beam.url);
-    if let Some(log) = &beam.log {
+pub fn started(beam: Beam, json: bool, stop: &str) -> anyhow::Result<()> {
+    let started = Listed::from(beam);
+    let target = started.beam.target.trim_start_matches("http://");
+    if json {
+        REQUESTS_TO_STDERR.store(true, Ordering::Relaxed);
+        println!("{}", serde_json::to_string(&started)?);
+    } else {
+        println!("{} → {target}", started.beam.url);
+    }
+    if !started.listening {
+        note(&format!(
+            "Nothing is listening on {target}. Check that your app is running; visitors get a 502 until it answers"
+        ));
+    }
+    if json {
+        return Ok(());
+    }
+    if let Some(log) = &started.beam.log {
         note(&format!("App output and requests: {}", log.display()));
     }
     note(&format!("Stop anytime: {stop}"));
+    Ok(())
 }
 
 pub fn request(method: &str, path: &str, status: u16, detail: impl Display) {
-    if *COLOR {
-        println!("{method:<7} {status:<4} {path} \x1b[90m{detail}\x1b[0m");
+    let line = if *COLOR {
+        format!("{method:<7} {status:<4} {path} \x1b[90m{detail}\x1b[0m")
     } else {
-        println!("{method:<7} {status:<4} {path} {detail}");
+        format!("{method:<7} {status:<4} {path} {detail}")
+    };
+    if REQUESTS_TO_STDERR.load(Ordering::Relaxed) {
+        eprintln!("{line}");
+    } else {
+        println!("{line}");
     }
 }
 

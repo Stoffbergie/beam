@@ -143,16 +143,24 @@ enum Outgoing<'a> {
 
 #[derive(Default)]
 pub struct Announced {
+    json: bool,
     done: bool,
     record: Option<Record>,
 }
 
 impl Announced {
+    pub fn new(json: bool) -> Self {
+        Self {
+            json,
+            ..Default::default()
+        }
+    }
+
     pub fn finish(self) {
         drop(self.record);
     }
 
-    async fn announce(&mut self, name: &str, url: String, target: &Target) {
+    async fn announce(&mut self, name: &str, url: String, target: &Target) -> Result<()> {
         let beam = Beam {
             name: name.to_string(),
             url,
@@ -165,7 +173,7 @@ impl Announced {
             Err(error) => output::note(&format!("beam ls will not show this beam: {error:#}")),
         }
         self.done = true;
-        output::started(&beam, "Ctrl+C");
+        output::started(beam, self.json, "Ctrl+C")
     }
 }
 
@@ -387,7 +395,7 @@ async fn session(
                         if announced.done {
                             output::note("Reconnected");
                         } else if let Some(url) = control.url {
-                            announced.announce(name, url, target).await;
+                            announced.announce(name, url, target).await?;
                         }
                     }
                     _ => {}

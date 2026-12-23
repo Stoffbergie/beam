@@ -7,16 +7,21 @@ mod forward;
 mod output;
 mod running;
 
+use running::Listed;
+
 const NOTHING_RUNNING: &str = "No beams are running on this machine";
 
 const EXAMPLES: &str = "Examples:
   beam 3000                      Give localhost:3000 a public URL until Ctrl+C
   beam 3000 --background         Print the public URL and return; stop it with beam stop 3000
+  beam 3000 --background --json  The same, as {\"name\",\"url\",\"target\",\"pid\",\"log\",\"listening\"}
   beam 3000 --name app           Use a fixed URL like app.beam.stoff.dev
   beam 3000 -- npm run dev       Start the app, wait for the port, then share it; stopping beam stops the app
   beam ls                        List the beams running on this machine
   beam stop app                  Stop one by name, port or URL; beam stop --all stops every one
 
+In the background, log is the file with your app's output and the requests; listening is false
+while nothing answers on your port.
 Set BEAM_URL to use another server. Catching webhooks? Use hook: https://hook.stoff.dev";
 
 #[derive(Parser)]
@@ -51,6 +56,9 @@ struct Share {
     )]
     background: bool,
 
+    #[arg(long, help = "Print one JSON object on stdout; requests go to stderr")]
+    json: bool,
+
     #[arg(last = true, help = "Command to start before sharing, after --")]
     run: Vec<String>,
 }
@@ -58,7 +66,10 @@ struct Share {
 #[derive(Subcommand)]
 enum Task {
     #[command(about = "List the beams running on this machine", alias = "list")]
-    Ls,
+    Ls {
+        #[arg(long, help = "Print a JSON array")]
+        json: bool,
+    },
     #[command(about = "Stop a beam started on this machine")]
     Stop {
         #[arg(
@@ -82,26 +93,34 @@ fn main() {
 
 fn run(cli: Cli) -> Result<()> {
     match (cli.command, cli.share) {
-        (Some(Task::Ls), _) => list(),
+        (Some(Task::Ls { json }), _) => list(json),
         (Some(Task::Stop { beam, .. }), _) => stop(beam.as_deref()),
         (None, Some(share)) if share.background && !background::is_child() => {
             let beam = background::start()?;
             let stop = format!("beam stop {}", beam.name);
-            output::started(&beam, &stop);
-            Ok(())
+            output::started(beam, share.json, &stop)
         }
         (None, Some(options)) => runtime()?.block_on(share(options)),
         (None, None) => unreachable!("clap requires a target or a subcommand"),
     }
 }
 
-fn list() -> Result<()> {
-    let beams = running::list()?;
+fn list(json: bool) -> Result<()> {
+    let beams: Vec<_> = running::list()?.into_iter().map(Listed::from).collect();
+    if json {
+        println!("{}", serde_json::to_string(&beams)?);
+        return Ok(());
+    }
     if beams.is_empty() {
         output::note(NOTHING_RUNNING);
     }
-    for beam in beams {
-        println!("{} → {} (pid {})", beam.url, beam.target, beam.pid);
+    for Listed { beam, listening } in beams {
+        let state = if listening {
+            ""
+        } else {
+            ", nothing is listening there"
+        };
+        println!("{} → {} (pid {}{state})", beam.url, beam.target, beam.pid);
     }
     Ok(())
 }
@@ -146,7 +165,7 @@ async fn share(options: Share) -> Result<()> {
         app = Some(started);
     }
 
-    let mut announced = forward::Announced::default();
+    let mut announced = forward::Announced::new(options.json);
     let interrupted = tokio::sync::Notify::new();
     let result = until_interrupted(
         forward::run(&name, &token, target, &mut announced, &interrupted),

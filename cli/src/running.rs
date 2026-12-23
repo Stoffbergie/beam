@@ -17,7 +17,30 @@ pub struct Beam {
     pub log: Option<PathBuf>,
 }
 
+#[derive(Serialize)]
+pub struct Listed {
+    #[serde(flatten)]
+    pub beam: Beam,
+    pub listening: bool,
+}
+
+impl From<Beam> for Listed {
+    fn from(beam: Beam) -> Self {
+        let listening = beam.listening();
+        Self { beam, listening }
+    }
+}
+
 impl Beam {
+    fn listening(&self) -> bool {
+        let addresses = reqwest::Url::parse(&self.target)
+            .ok()
+            .and_then(|url| url.socket_addrs(|| None).ok());
+        addresses.into_iter().flatten().any(|address| {
+            std::net::TcpStream::connect_timeout(&address, Duration::from_secs(1)).is_ok()
+        })
+    }
+
     fn matches(&self, wanted: &str) -> bool {
         let wanted = without_scheme(wanted.trim_end_matches('/'));
         let target = without_scheme(&self.target);
