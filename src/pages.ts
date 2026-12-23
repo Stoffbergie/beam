@@ -31,9 +31,15 @@ type Section = { title: string; rows: Row[] };
 const AUTOMATION_GUIDANCE =
   "Agents and automation: beam serves a local port on a public URL without an account or setup. Anyone with the URL can access the local server while beam is running. To catch or replay webhooks, use hook.stoff.dev instead.";
 
-function usage(domain: string): Section[] {
+function usage(origin: string, domain: string): Section[] {
   return [
-    { title: "Install", rows: [["brew install stoffbergie/tap/beam", "", "Install the beam CLI with Homebrew on macOS or Linux."]] },
+    {
+      title: "Install",
+      rows: [
+        ["brew install stoffbergie/tap/beam", "", "macOS or Linux with Homebrew."],
+        [`curl -fsSL ${origin}/install.sh | sh`, "Without Homebrew", "Any Linux or macOS, x86_64 or ARM64. Installs to ~/.local/bin; for another folder use | BEAM_INSTALL_DIR=/usr/local/bin sh."]
+      ]
+    },
     {
       title: "Use",
       rows: [
@@ -51,9 +57,9 @@ function usage(domain: string): Section[] {
 
 const LIMITS = "A URL works while beam is running and shows an offline page when it stops. A request waits up to 100 seconds for your server. Catching webhooks without a server? Use hook.stoff.dev.";
 
-export function homeText(domain: string): string {
+export function homeText(origin: string, domain: string): string {
   const lines = [`beam: ${TAGLINE}`, "", AUTOMATION_GUIDANCE, ""];
-  for (const section of usage(domain)) {
+  for (const section of usage(origin, domain)) {
     lines.push(section.title.toUpperCase());
     const width = Math.max(...section.rows.map(([command]) => command.length));
     for (const [command, , description] of section.rows) lines.push(`  ${command.padEnd(width)}  # ${description}`);
@@ -64,7 +70,7 @@ export function homeText(domain: string): string {
 }
 
 export function homePage(origin: string, domain: string): string {
-  const sections = usage(domain).map((section) => {
+  const sections = usage(origin, domain).map((section) => {
     const rows = section.rows.map(([command, label, description]) => `<dt>${escapeHtml(command)}</dt><dd>${escapeHtml(label)}<span hidden> ${escapeHtml(description)}</span></dd>`).join("");
     return `<h2>${section.title}</h2><dl class="commands">${rows}</dl>`;
   });

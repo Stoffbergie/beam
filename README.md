@@ -36,7 +36,13 @@ Catching or replaying webhooks? That's [hook](https://github.com/Stoffbergie/hoo
 brew install stoffbergie/tap/beam
 ```
 
-For direct [Linux downloads](https://github.com/Stoffbergie/beam/releases/latest), the GNU x86_64 and ARM64 archives require glibc 2.39 or newer. The `beam-x86_64-unknown-linux-musl.tar.gz` archive does not depend on glibc. No ARM64 musl archive is published.
+Without Homebrew, on any Linux or macOS, x86_64 or ARM64:
+
+```sh
+curl -fsSL https://beam.stoff.dev/install.sh | sh
+```
+
+It installs to `~/.local/bin`; for another folder end the command with `| BEAM_INSTALL_DIR=/usr/local/bin sh`. The [releases](https://github.com/Stoffbergie/beam/releases/latest) hold the same archives. On Linux the `musl` ones run anywhere and the `gnu` ones need glibc 2.39 or newer.
 
 ## Use
 
