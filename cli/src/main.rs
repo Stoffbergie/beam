@@ -22,6 +22,13 @@ const EXAMPLES: &str = "Examples:
 
 In the background, log is the file with your app's output and the requests; listening is false
 while nothing answers on your port.
+Restart your server whenever you like: the URL stays up and answers 502 until the port is back.
+Once beam stops, the URL says \"This beam is offline\" right away (502, or 503 in a browser).
+Running beam 3000 twice gives two URLs; beam stop 3000 stops both.
+To move a URL to another port, run beam stop app and then beam 4000 --name app.
+Your app sees Host: localhost:3000 and X-Forwarded-Host: app.beam.stoff.dev. If it only accepts
+known hosts, pick a --name and allow that hostname before you start the app.
+Uploads through the URL are limited to 100 MB each. More: https://beam.stoff.dev
 Set BEAM_URL to use another server. Catching webhooks? Use hook: https://hook.stoff.dev";
 
 #[derive(Parser)]
