@@ -2,18 +2,26 @@ use std::fmt::Write;
 
 const DEFAULT_URL: &str = "https://beam.stoff.dev";
 
-pub fn socket_url(name: &str) -> String {
+fn server() -> String {
     let custom = std::env::var("BEAM_URL").ok().filter(|url| !url.is_empty());
-    let base = custom
-        .as_deref()
-        .unwrap_or(DEFAULT_URL)
-        .trim_end_matches('/');
+    let server = custom.as_deref().unwrap_or(DEFAULT_URL);
+    server.trim_end_matches('/').to_string()
+}
+
+pub fn server_host() -> String {
+    let server = server();
+    let host = server.split_once("://").map_or(&*server, |(_, host)| host);
+    host.replace([':', '/'], "-")
+}
+
+pub fn socket_url(name: &str) -> String {
+    let base = server();
     let (scheme, rest) = if let Some(rest) = base.strip_prefix("https://") {
         ("wss://", rest)
     } else if let Some(rest) = base.strip_prefix("http://") {
         ("ws://", rest)
     } else {
-        ("", base)
+        ("", base.as_str())
     };
     format!("{scheme}{rest}/{name}/connect")
 }
