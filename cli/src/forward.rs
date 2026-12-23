@@ -160,7 +160,13 @@ impl Announced {
         drop(self.record);
     }
 
-    async fn announce(&mut self, name: &str, url: String, target: &Target) -> Result<()> {
+    async fn announce(
+        &mut self,
+        name: &str,
+        token: &str,
+        url: String,
+        target: &Target,
+    ) -> Result<()> {
         let beam = Beam {
             name: name.to_string(),
             url,
@@ -168,7 +174,7 @@ impl Announced {
             pid: std::process::id(),
             log: background::log(),
         };
-        match Record::create(&beam).await {
+        match Record::create(&beam, token).await {
             Ok(record) => self.record = Some(record),
             Err(error) => output::note(&format!("beam ls will not show this beam: {error:#}")),
         }
@@ -395,7 +401,7 @@ async fn session(
                         if announced.done {
                             output::note("Reconnected");
                         } else if let Some(url) = control.url {
-                            announced.announce(name, url, target).await?;
+                            announced.announce(name, token, url, target).await?;
                         }
                     }
                     _ => {}

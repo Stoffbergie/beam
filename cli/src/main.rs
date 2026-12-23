@@ -153,7 +153,10 @@ async fn share(options: Share) -> Result<()> {
         Some(name) => name,
         None => api::random_name()?,
     };
-    let token = api::connection_token()?;
+    let token = match running::crashed_key(&name) {
+        Some(key) => key,
+        None => api::connection_token()?,
+    };
     let mut app = None;
     if !options.run.is_empty() {
         forward::refuse_taken_port(&target).await?;
