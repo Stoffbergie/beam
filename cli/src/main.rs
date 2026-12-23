@@ -156,6 +156,7 @@ async fn share(options: Share) -> Result<()> {
     let token = api::connection_token()?;
     let mut app = None;
     if !options.run.is_empty() {
+        forward::refuse_taken_port(&target).await?;
         output::note(&format!("Starting {}", options.run.join(" ")));
         let mut started = App::start(&options.run)?;
         if let Err(error) = forward::wait_for_port(&target, &mut started.process).await {

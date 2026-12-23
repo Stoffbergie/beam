@@ -83,6 +83,20 @@ test("killing beam outright still stops the app it started", async () => {
   );
 });
 
+test("a command is not started when something else holds its port, and that something is not shared", async () => {
+  const other = await startLocal();
+  const options = { home: home() };
+  try {
+    const refused = await runCli([String(other.port), "--background", "--", "node", "-e", "setInterval(() => {}, 1000)"], options);
+    assert.equal(refused.code, 1);
+    assert.match(refused.output, new RegExp(`^beam: port ${other.port} is already in use`));
+    assert.equal((await runCli(["ls", "--json"], options)).output, "[]\n");
+    assert.equal(other.received.length, 0);
+  } finally {
+    await other.close();
+  }
+});
+
 test("a background beam says where the app's output goes", async () => {
   const probe = await startLocal();
   await probe.close();
