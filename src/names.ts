@@ -1,8 +1,9 @@
 const namePattern = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/;
-const reserved = new Set(["www", "mail", "beam", "api", "admin", "smtp", "mx", "ftp"]);
+const reservedNames = ["www", "mail", "beam", "api", "admin", "smtp", "mx", "ftp"];
 
-export function validName(name: string): boolean {
-  return namePattern.test(name) && !reserved.has(name);
+export function nameProblem(name: string): "format" | "reserved" | null {
+  if (!namePattern.test(name)) return "format";
+  return reservedNames.includes(name) ? "reserved" : null;
 }
 
 export function tunnelName(hostname: string, domain: string): string | null {

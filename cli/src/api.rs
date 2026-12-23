@@ -53,6 +53,10 @@ impl std::fmt::Display for Refused {
                 formatter,
                 "names use 1-32 lowercase letters, digits and dashes (400)"
             ),
+            (422, _) => write!(
+                formatter,
+                "that name is reserved by beam; choose another with --name (422)"
+            ),
             (409, Some(seconds)) => write!(
                 formatter,
                 "that beam name is held for its owner to reconnect; try again in {seconds} seconds (409)"
